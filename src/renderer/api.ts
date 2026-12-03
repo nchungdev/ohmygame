@@ -431,6 +431,10 @@ export async function loginAgentRuntime(id: AgentRuntimeId, profileId?: string):
   return request(`/agent-runtimes/${id}/login${profileId ? `?profileId=${encodeURIComponent(profileId)}` : ""}`, { method: "POST" });
 }
 
+export async function completeAgentRuntimeLogin(id: AgentRuntimeId, code: string, profileId?: string): Promise<AgentRuntimeStatus> {
+  return request(`/agent-runtimes/${id}/login/complete${profileId ? `?profileId=${encodeURIComponent(profileId)}` : ""}`, { method: "POST", body: JSON.stringify({ code }) });
+}
+
 export function listAccountProfiles(runtime: AccountRuntimeId, recheck = false): Promise<AgentAccountProfileStatus[]> {
   return request(`/agent-runtimes/${runtime}/profiles${recheck ? "?recheck=1" : ""}`);
 }

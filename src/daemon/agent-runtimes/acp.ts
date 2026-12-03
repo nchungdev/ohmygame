@@ -42,6 +42,21 @@ export interface AcpAgent {
 
 export class AcpSignedOutError extends Error {}
 
+const AUTH_OR_CREDITS_ERROR =
+  /\b(?:credits?\s+balance\b|insufficient\s+credits?|out\s+of\s+credits?|unauthenticated|unauthorized|not\s+signed\s+in|sign\s+in|login\s+required|auth(?:entication|orization)?\s+(?:error|failed|expired|required)|invalid\s+(?:credentials?|token)|token\s+expired)\b/i;
+
+/**
+ * Whether a turn failure indicates stale or depleted account credentials,
+ * meaning the long-lived ACP process must be disposed so the next turn starts
+ * fresh and picks up any newly switched account.
+ */
+export function isAuthOrCreditsError(cause: unknown): boolean {
+  if (cause instanceof AcpSignedOutError) return true;
+  if (rpcErrorCode(cause) === AUTH_REQUIRED) return true;
+  const message = cause instanceof Error ? cause.message : String(cause);
+  return AUTH_OR_CREDITS_ERROR.test(message);
+}
+
 /** A connection to an agent that speaks ACP on its stdio. */
 export class AcpConnection extends JsonRpcProcess {
   constructor(
@@ -408,6 +423,7 @@ export class AcpDriver implements NativeDriver {
       this.#closeText(turn);
       if (cause instanceof NativeSessionExpiredError) throw cause;
       if (signal.aborted) return { status: "aborted" };
+      if (isAuthOrCreditsError(cause)) await this.dispose().catch(() => {});
       return {
         status: "failed",
         error: cause instanceof Error ? cause.message : String(cause),

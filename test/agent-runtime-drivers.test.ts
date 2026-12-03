@@ -4178,3 +4178,70 @@ it("Antigravity ACP attaches HTTP MCP even without mcpCapabilities.http and appl
     .map((m) => (m.params as { value?: string }).value);
   expect(modeCalls).toEqual(["accept-edits", "plan"]);
 });
+
+it("Antigravity ACP disposes its process after a credits or auth failure so retry spawns a fresh process", async () => {
+  const { createAntigravityDriver } = await import("../src/daemon/agent-runtimes/antigravity.js");
+  let promptCalls = 0;
+  const clis = fakeCli((message, cli) => {
+    if (message.method === "initialize") {
+      cli.send({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          protocolVersion: 1,
+          agentCapabilities: { loadSession: true },
+        },
+      });
+    } else if (message.method === "session/new") {
+      cli.send({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          sessionId: `agy-${clis.length}`,
+          configOptions: [
+            { id: "model", category: "model", type: "select", currentValue: "gemini-4-neon", options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }] },
+          ],
+        },
+      });
+    } else if (message.method === "session/load") {
+      cli.send({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          configOptions: [
+            { id: "model", category: "model", type: "select", currentValue: "gemini-4-neon", options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }] },
+          ],
+        },
+      });
+    } else if (message.method === "session/prompt") {
+      promptCalls += 1;
+      if (promptCalls === 1) {
+        cli.send({
+          jsonrpc: "2.0",
+          id: message.id,
+          error: { code: -32603, message: "Your AI credits balance is too low to continue." },
+        });
+      } else {
+        cli.send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: { sessionId: "agy-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "fresh account ok" } } },
+        });
+        cli.send({ jsonrpc: "2.0", id: message.id, result: { stopReason: "end_turn" } });
+      }
+    }
+  });
+  const driver = createAntigravityDriver(await context({ model: "gemini-4-neon" }));
+  cleanup.push(() => driver.dispose());
+  const rec = recordingSink();
+  await expect(driver.runTurn({ text: "first", images: [], readOnly: false }, rec.sink, new AbortController().signal)).resolves.toEqual({
+    status: "failed",
+    error: "Your AI credits balance is too low to continue.",
+  });
+  expect(clis).toHaveLength(1);
+  // Next turn must spawn a brand-new `agy acp` process rather than reusing the depleted one.
+  await expect(driver.runTurn({ text: "retry", images: [], readOnly: false }, rec.sink, new AbortController().signal)).resolves.toEqual({
+    status: "completed",
+  });
+  expect(clis).toHaveLength(2);
+});

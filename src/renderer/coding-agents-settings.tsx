@@ -22,6 +22,7 @@ import type {
 } from "../shared/agent-runtimes.js";
 import type { AgentModel } from "../shared/contracts.js";
 import {
+  completeAgentRuntimeLogin,
   listAgentRuntimes,
   loginAgentRuntime,
   MODELS_CHANGED_EVENT,
@@ -265,7 +266,8 @@ export function CodingAgentDetail({
   const [agent, setAgent] = useState<AgentRuntimeStatus>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<"recheck" | "login" | "save">();
-  const [login, setLogin] = useState<{ url?: string; command?: string }>();
+  const [login, setLogin] = useState<{ url?: string; command?: string; needsCode?: boolean }>();
+  const [loginNotice, setLoginNotice] = useState<string>();
   const [binaryPath, setBinaryPath] = useState("");
   const link = useExternalLink();
   useEffect(() => {
@@ -301,16 +303,27 @@ export function CodingAgentDetail({
   }
   const recheck = () =>
     run("recheck", async () => {
+      setLoginNotice(undefined);
       const status = await recheckAgentRuntime(id);
       setAgent(status);
       setBinaryPath(status.configuredBinaryPath ?? "");
       notifyAgentModelsChanged();
     });
-  const signIn = (profileId: string) =>
+  const signIn = (profileId?: string) =>
     run("login", async () => {
+      setLoginNotice(undefined);
       const started = await loginAgentRuntime(id, profileId);
       setLogin(started);
       if (started.url) await link.open(started.url);
+    });
+  const completeSignIn = (code: string) =>
+    run("login", async () => {
+      const status = await completeAgentRuntimeLogin(id, code);
+      setAgent(status);
+      setBinaryPath(status.configuredBinaryPath ?? "");
+      setLogin(undefined);
+      setLoginNotice(t("codingAgents.loginCompleted"));
+      notifyAgentModelsChanged();
     });
   const [turningOn, setTurningOn] = useState(false);
   const update = (change: Parameters<typeof updateAgentRuntime>[1]) =>
@@ -380,6 +393,13 @@ export function CodingAgentDetail({
         {agent.installed && agent.id === "opencode-cli" ? (
           <SettingsRow title={t("codingAgents.account")} description={t("codingAgents.openCodeAccounts")} />
         ) : null}
+        {agent.installed && agent.id === "antigravity-cli" ? (
+          <SettingsRow title={t("codingAgents.account")} description={t("codingAgents.antigravityAccountHint")}>
+            <Button size="sm" disabled={busy !== undefined} onClick={() => void signIn()}>
+              {t("codingAgents.signInOrSwitch")}
+            </Button>
+          </SettingsRow>
+        ) : null}
         {agent.plugin ? (
           <SettingsRow title={t("codingAgents.plugin")} description={t("codingAgents.pluginHint", { name: agent.name })}>
             <Button size="sm" onClick={() => { window.location.hash = pluginHash(agent.plugin); }}>
@@ -402,7 +422,8 @@ export function CodingAgentDetail({
         setAgent((await listAgentRuntimes()).find((item) => item.id === id));
         notifyAgentModelsChanged();
       }} disabled={busy !== undefined} /> : null}
-      {login ? <LoginHint login={login} onOpen={link.open} failed={link.failedUrl === login.url} /> : null}
+      {login ? <LoginHint login={login} onOpen={link.open} failed={link.failedUrl === login.url} busy={busy === "login"} onSubmitCode={completeSignIn} /> : null}
+      {loginNotice ? <SettingsNote role="status">{loginNotice}</SettingsNote> : null}
       <ExternalLinkFallback url={link.failedUrl} />
       {agent.installed && agent.id !== "opencode-cli" && agent.id !== "antigravity-cli" && !agent.plugin ? (
         // OpenCode bills each model provider and Antigravity ACP reports no quota windows.
@@ -504,7 +525,62 @@ function PluginAgentTurnOn({ agent, onClose, onConfirm }: { agent: AgentRuntimeS
   );
 }
 
-function LoginHint({ login, onOpen, failed }: { login: { url?: string; command?: string }; onOpen: (url: string) => Promise<void>; failed: boolean }) {
+function LoginHint({
+  login,
+  onOpen,
+  failed,
+  busy,
+  onSubmitCode,
+}: {
+  login: { url?: string; command?: string; needsCode?: boolean };
+  onOpen: (url: string) => Promise<void>;
+  failed: boolean;
+  busy?: boolean;
+  onSubmitCode?: (code: string) => Promise<void>;
+}) {
+  const [code, setCode] = useState("");
+  function submit(event: FormEvent): void {
+    event.preventDefault();
+    const trimmed = code.trim();
+    if (!trimmed || !onSubmitCode) return;
+    void onSubmitCode(trimmed);
+  }
+  if (login.url && login.needsCode) {
+    return (
+      <SettingsNote role="status">
+        <p>
+          {t("codingAgents.loginCodeHint")}{" "}
+          {!failed ? (
+            <button
+              type="button"
+              className="coding-agent-link"
+              onClick={() => void onOpen(login.url!)}
+            >
+              {t("codingAgents.openAgain")}
+            </button>
+          ) : null}
+        </p>
+        <form className="settings-inline" onSubmit={submit}>
+          <Input
+            value={code}
+            placeholder={t("codingAgents.loginCodePlaceholder")}
+            spellCheck={false}
+            disabled={busy}
+            onChange={(event) => setCode(event.target.value)}
+          />
+          <Button type="submit" size="sm" disabled={busy || !code.trim()}>
+            {t("codingAgents.loginCodeSubmit")}
+          </Button>
+        </form>
+        {login.command ? (
+          <>
+            <p>{t("codingAgents.loginCommand")}</p>
+            <CommandText command={login.command} />
+          </>
+        ) : null}
+      </SettingsNote>
+    );
+  }
   // A sign-in page that could not open is offered to copy instead.
   if (login.url && failed) return null;
   if (login.url) {

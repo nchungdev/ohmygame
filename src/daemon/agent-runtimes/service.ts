@@ -301,6 +301,7 @@ export class AgentRuntimeService {
   #limits = new Map<string, AgentUsageLimit[]>();
   #changing = new Set<string>();
   #logins = new Map<string, () => Promise<void>>();
+  #loginInputs = new Map<string, (code: string) => Promise<void>>();
   #limitWrites: Promise<void> = Promise.resolve();
   #pluginAgents: Promise<void> = Promise.resolve();
   readonly #root: string;
@@ -406,7 +407,10 @@ export class AgentRuntimeService {
   ): Promise<AgentRuntimeStatus> {
     profileId = isAccountRuntimeId(id) ? this.#profileId(id, profileId) : undefined;
     const cacheKey = this.#key(id, profileId);
-    if (recheck) this.#invalidate(id);
+    if (recheck) {
+      this.#invalidate(id);
+      this.#dropWarmOf(id);
+    }
     const revision = this.#revisions.get(cacheKey);
     const definition = agentRuntimeDefinition(id);
     const settings = this.settings.get(id);
@@ -600,6 +604,7 @@ export class AgentRuntimeService {
     const forget = () => {
       if (!this.#changing.has(`${id}:${loginProfileId}`)) this.#invalidate(id, loginProfileId);
       this.#logins.delete(cacheKey);
+      this.#loginInputs.delete(cacheKey);
     };
     const loginCommand = signInCommand(id, binary.path, env);
     if (id === "codex-cli") {
@@ -661,7 +666,77 @@ export class AgentRuntimeService {
         }, LOGIN_TIMEOUT_MS).unref();
       });
     }
+    if (id === "antigravity-cli") {
+      return new Promise((resolve) => {
+        let found = false;
+        let exitCode: number | null = null;
+        let exitStderr = "";
+        const outputTail: string[] = [];
+        const child = new AgentProcess({
+          binaryPath: binary.path,
+          args: ["acp", "--login"],
+          cwd: this.#root,
+          env,
+          onLine: (line) => {
+            const trimmed = line.trim();
+            if (trimmed) {
+              outputTail.push(trimmed);
+              if (outputTail.length > 8) outputTail.shift();
+            }
+            const url = line.match(/https:\/\/\S+/)?.[0];
+            if (!url || found) return;
+            found = true;
+            this.#loginInputs.set(cacheKey, async (code) => {
+              const trimmedCode = code.trim();
+              if (!trimmedCode) throw new Error("Paste the authorization code or callback URL first");
+              if (!child.running || !child.child.stdin || child.child.stdin.destroyed)
+                throw new Error("The Antigravity sign-in process is no longer running. Start Sign in again.");
+              child.child.stdin.write(`${trimmedCode}\n`);
+              await child.exited();
+              if (exitCode !== 0) {
+                const detail = exitStderr.trim() || outputTail.slice(-3).join(" ");
+                throw new Error(detail || `${definition.name} sign-in failed (exit code ${exitCode ?? "unknown"})`);
+              }
+            });
+            resolve({ url, needsCode: true, command: loginCommand });
+          },
+          onExit: (code, _signal, stderr) => {
+            exitCode = code;
+            exitStderr = stderr;
+            forget();
+            if (!found) resolve({ command: loginCommand });
+          },
+        });
+        this.#logins.set(cacheKey, () => child.stop());
+        setTimeout(() => {
+          if (!found) {
+            found = true;
+            void child.stop();
+            resolve({ command: loginCommand });
+          }
+        }, 15_000).unref();
+        setTimeout(() => {
+          void child.stop();
+        }, LOGIN_TIMEOUT_MS).unref();
+      });
+    }
     return { command: loginCommand };
+  }
+
+  /** Submits an authorization code or callback URL to a pending interactive sign-in (such as Antigravity). */
+  async completeLogin(
+    id: AgentRuntimeId,
+    code: string,
+    profileId?: string,
+  ): Promise<AgentRuntimeStatus> {
+    const loginProfileId = isAccountRuntimeId(id) ? this.#profileId(id, profileId) : undefined;
+    const cacheKey = this.#key(id, loginProfileId);
+    const submit = this.#loginInputs.get(cacheKey);
+    if (!submit)
+      throw new Error("No sign-in is waiting for an authorization code. Start Sign in again.");
+    await submit(code);
+    this.#dropWarmOf(id);
+    return this.status(id, true, loginProfileId);
   }
 
   async createSession(

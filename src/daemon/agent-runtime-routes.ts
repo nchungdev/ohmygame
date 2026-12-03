@@ -113,6 +113,8 @@ export function registerAgentRuntimeRoutes(app: FastifyInstance, { agentRuntimes
 
   app.post<{ Params: { runtimeId: string } }>("/agent-runtimes/:runtimeId/recheck", async (request, reply) => {
     if (!isAgentRuntimeId(request.params.runtimeId) || !(await agentRuntimes.known(request.params.runtimeId))) return reply.code(404).send({ error: "Coding agent not found" });
+    // Release idle processes so a recheck after switching accounts starts fresh on the next turn.
+    agents.releaseRuntimeSessions(request.params.runtimeId);
     return agentRuntimes.status(request.params.runtimeId, true);
   });
 
@@ -120,6 +122,19 @@ export function registerAgentRuntimeRoutes(app: FastifyInstance, { agentRuntimes
     if (!isAgentRuntimeId(request.params.runtimeId) || !(await agentRuntimes.known(request.params.runtimeId))) return reply.code(404).send({ error: "Coding agent not found" });
     try {
       return await agentRuntimes.login(request.params.runtimeId, request.query.profileId);
+    } catch (cause) {
+      return reply.code(409).send({ error: cause instanceof Error ? cause.message : String(cause) });
+    }
+  });
+
+  app.post<{ Params: { runtimeId: string }; Querystring: { profileId?: string }; Body: { code: string } }>("/agent-runtimes/:runtimeId/login/complete", {
+    schema: { body: { type: "object", additionalProperties: false, required: ["code"], properties: { code: { type: "string", minLength: 1, maxLength: 4_096 } } } },
+  }, async (request, reply) => {
+    if (!isAgentRuntimeId(request.params.runtimeId) || !(await agentRuntimes.known(request.params.runtimeId))) return reply.code(404).send({ error: "Coding agent not found" });
+    try {
+      const status = await agentRuntimes.completeLogin(request.params.runtimeId, request.body.code, request.query.profileId);
+      agents.releaseRuntimeSessions(request.params.runtimeId);
+      return status;
     } catch (cause) {
       return reply.code(409).send({ error: cause instanceof Error ? cause.message : String(cause) });
     }

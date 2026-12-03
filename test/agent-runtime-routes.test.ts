@@ -1438,4 +1438,90 @@ describe("coding agent routes", () => {
       ).status,
     ).toBe(400);
   });
+
+  it("supports Antigravity interactive sign-in completion and releases sessions on recheck", async () => {
+    if (process.platform === "win32") return;
+    const { call, dataDirectory } = await start();
+    const fakeAgy = path.join(dataDirectory, "fake-agy");
+    const authMarker = path.join(dataDirectory, "agy-account.txt");
+    await writeFile(
+      fakeAgy,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "--version") { console.log("1.5.21"); process.exit(0); }
+if (args[0] === "acp" && args[1] === "--login") {
+  console.log("Open this link in a browser to log in with Google:");
+  console.log("  https://accounts.google.com/o/oauth2/auth?state=test-agy");
+  console.log("Then paste the authorization code, or the full URL of the page you land on, and press Enter:");
+  const rl = require("node:readline").createInterface({ input: process.stdin });
+  rl.once("line", (line) => {
+    if (line.trim() === "bad-code") {
+      console.error("invalid authorization code");
+      process.exit(1);
+    }
+    fs.writeFileSync(${JSON.stringify(authMarker)}, line.trim());
+    console.log("Logged in.");
+    process.exit(0);
+  });
+  return;
+}
+if (args[0] === "acp") {
+  const rl = require("node:readline").createInterface({ input: process.stdin });
+  rl.on("line", (line) => {
+    const m = JSON.parse(line);
+    if (m.method === "initialize") {
+      console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } }));
+    } else if (m.method === "session/new") {
+      console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { sessionId: "agy-s1", configOptions: [{ id: "model", category: "model", type: "select", currentValue: "gemini-4-neon", options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }] }] } }));
+    }
+  });
+}
+`,
+    );
+    await chmod(fakeAgy, 0o755);
+    const configured = await call<AgentRuntimeStatus>(
+      "PATCH",
+      "/agent-runtimes/antigravity-cli",
+      { binaryPath: fakeAgy, enabled: true },
+    );
+    expect(configured.status).toBe(200);
+    expect(configured.body.installed).toBe(true);
+
+    const started = await call<{ url?: string; command?: string; needsCode?: boolean }>(
+      "POST",
+      "/agent-runtimes/antigravity-cli/login",
+    );
+    expect(started.status).toBe(200);
+    expect(started.body.url).toBe("https://accounts.google.com/o/oauth2/auth?state=test-agy");
+    expect(started.body.needsCode).toBe(true);
+    expect(started.body.command).toBe("agy acp --login");
+
+    const completed = await call<AgentRuntimeStatus>(
+      "POST",
+      "/agent-runtimes/antigravity-cli/login/complete",
+      { code: "https://antigravity.google/oauth-callback?code=ok-123" },
+    );
+    expect(completed.status).toBe(200);
+    expect(completed.body.installed).toBe(true);
+    expect(await readFile(authMarker, "utf8")).toBe(
+      "https://antigravity.google/oauth-callback?code=ok-123",
+    );
+
+    // Calling complete without a pending login returns 409.
+    const noPending = await call<{ error: string }>(
+      "POST",
+      "/agent-runtimes/antigravity-cli/login/complete",
+      { code: "again" },
+    );
+    expect(noPending.status).toBe(409);
+
+    // Recheck succeeds and refreshes status cleanly.
+    const rechecked = await call<AgentRuntimeStatus>(
+      "POST",
+      "/agent-runtimes/antigravity-cli/recheck",
+    );
+    expect(rechecked.status).toBe(200);
+    expect(rechecked.body.installed).toBe(true);
+  });
 });

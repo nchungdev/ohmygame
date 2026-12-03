@@ -32,6 +32,7 @@ import {
   splitModel,
 } from "../src/daemon/agent-runtimes/opencode.js";
 import { antigravityAcpAgent } from "../src/daemon/agent-runtimes/antigravity.js";
+import { isAuthOrCreditsError } from "../src/daemon/agent-runtimes/acp.js";
 import {
   agentPermissionModes,
   fullAccessPermissionMode,
@@ -825,6 +826,9 @@ describe("coding agent discovery", () => {
     );
     expect(agyEnv.AGY_ADC_AUTH).toBe("1");
     expect(agyEnv).not.toHaveProperty("GEMINI_API_KEY");
+    expect(isAuthOrCreditsError(new Error("Your AI credits balance is too low to continue."))).toBe(true);
+    expect(isAuthOrCreditsError(new Error("Request failed: unauthenticated"))).toBe(true);
+    expect(isAuthOrCreditsError(new Error("SyntaxError: unexpected token"))).toBe(false);
   });
 });
 

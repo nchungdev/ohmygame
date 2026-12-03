@@ -218,6 +218,8 @@ export interface AgentRuntimeLoginResponse {
   url?: string;
   /** A command to run in a terminal instead, when the CLI only signs in interactively. */
   command?: string;
+  /** True when the CLI waits on stdin for an authorization code or callback URL pasted from the browser. */
+  needsCode?: boolean;
 }
 
 /** What an agent asks to be allowed to do. */
