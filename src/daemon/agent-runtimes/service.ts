@@ -32,6 +32,7 @@ import {
   findAgentRuntimeDefinition,
 } from "./definitions.js";
 import { AcpDriver } from "./acp.js";
+import { createAntigravityDriver } from "./antigravity.js";
 import {
   AgentRuntimeCompatibilityError,
   checkRuntimeVersionRequirement,
@@ -247,6 +248,7 @@ function driverFor(runtime: AgentRuntimeId, context: DriverContext): NativeDrive
   if (runtime === "claude-code-cli") return new ClaudeCodeDriver(context);
   if (runtime === "codex-cli") return new CodexDriver(context);
   if (runtime === "opencode-cli") return new OpenCodeDriver(context);
+  if (runtime === "antigravity-cli") return createAntigravityDriver(context);
   const definition = agentRuntimeDefinition(runtime);
   if (!definition.acp) throw new Error(`${definition.name} has no protocol adapter`);
   const sealed = context.sealed ? definition.acp.sealed : undefined;

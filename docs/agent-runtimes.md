@@ -55,8 +55,8 @@ conversation with its own install, account, configuration and sandbox. Do not ad
 runtime selector or runtime-specific conversation settings route.
 
 The existing `ModelRef { provider, id }` identifies both the runtime and its
-native model. Runtime provider IDs are `claude-code-cli`, `codex-cli`, and
-`opencode-cli`; the suffix avoids collisions with ordinary Pi providers, such
+native model. Runtime provider IDs are `claude-code-cli`, `codex-cli`,
+`opencode-cli`, and `antigravity-cli`; the suffix avoids collisions with ordinary Pi providers, such
 as `opencode`. These are not `ProviderSummary` records and are not inserted
 into the Provider language catalog. A separate persisted `runtime` field would
 create another source of truth and is unnecessary.

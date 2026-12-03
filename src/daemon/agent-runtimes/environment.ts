@@ -71,6 +71,7 @@ const RUNTIME_KEEP: Record<BuiltInAgentRuntimeId, readonly string[]> = {
   "claude-code-cli": ["CLAUDE_CODE_OAUTH_TOKEN"],
   "codex-cli": [],
   "opencode-cli": ["OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG"],
+  "antigravity-cli": ["AGY_ADC_AUTH"],
 };
 
 export function agentEnvironment(

@@ -1,7 +1,8 @@
 # Coding agents
 
 A conversation can run on a coding agent CLI that is already installed on the
-computer: Claude Code, Codex, or OpenCode 2.1.0 or newer in the 2.x series.
+computer: Claude Code, Codex, OpenCode (2.1.0 or newer in the 2.x series), or
+Antigravity (`agy` via ACP).
 OpenCode v1 is no longer supported. The CLI runs the agent loop with its
 own sign-in and model. OhMyGame keeps the conversation, checkpoints and Undo,
 its canvas, media, game and plugin tools, and the approval decisions.

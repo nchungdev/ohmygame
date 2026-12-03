@@ -49,6 +49,10 @@ type PermissionModeKey =
   | "codexFullAccess"
   | "openCodeRules"
   | "openCodeAllow"
+  | "antigravityDefault"
+  | "antigravityAcceptEdits"
+  | "antigravityAuto"
+  | "antigravityAllow"
   | "pluginRules"
   | "pluginAllow";
 
@@ -68,6 +72,12 @@ const PERMISSION_MODE_KEYS: Record<
     ":danger-full-access": "codexFullAccess",
   },
   "opencode-cli": { default: "openCodeRules", allow: "openCodeAllow" },
+  "antigravity-cli": {
+    default: "antigravityDefault",
+    "accept-edits": "antigravityAcceptEdits",
+    auto: "antigravityAuto",
+    allow: "antigravityAllow",
+  },
 };
 
 /** Agents from plugins ask as their own rules say, or are allowed everything. */
@@ -394,8 +404,8 @@ export function CodingAgentDetail({
       }} disabled={busy !== undefined} /> : null}
       {login ? <LoginHint login={login} onOpen={link.open} failed={link.failedUrl === login.url} /> : null}
       <ExternalLinkFallback url={link.failedUrl} />
-      {agent.installed && agent.id !== "opencode-cli" && !agent.plugin ? (
-        // OpenCode bills each model provider; its account has no quota of its own.
+      {agent.installed && agent.id !== "opencode-cli" && agent.id !== "antigravity-cli" && !agent.plugin ? (
+        // OpenCode bills each model provider and Antigravity ACP reports no quota windows.
         <SettingsGroup title={t("agentUsage.title")}>
           {agent.limits?.length ? (
             <AgentUsageDetails limits={agent.limits} />
@@ -421,8 +431,8 @@ export function CodingAgentDetail({
             <p className="settings-muted">{t("codingAgents.permissionModesHint", { name: agent.name })}</p>
           </div>
         ) : null}
-        {agent.installed && !agent.plugin ? (
-          // Agents from plugins report no usage limits to wait for.
+        {agent.installed && agent.id !== "antigravity-cli" && !agent.plugin ? (
+          // Agents over ACP report no usage limits to wait for.
           <SettingsRow title={t("codingAgents.autoContinue")} description={t("codingAgents.autoContinueHint", { name: agent.name })}>
             <Switch label={t("codingAgents.autoContinue")} checked={agent.autoContinue} onChange={(autoContinue) => void update({ autoContinue })} />
           </SettingsRow>

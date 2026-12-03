@@ -31,6 +31,11 @@ import {
   openCodeToolCall,
   splitModel,
 } from "../src/daemon/agent-runtimes/opencode.js";
+import { antigravityAcpAgent } from "../src/daemon/agent-runtimes/antigravity.js";
+import {
+  agentPermissionModes,
+  fullAccessPermissionMode,
+} from "../src/shared/agent-runtimes.js";
 
 describe("Claude Code's own permission suggestions", () => {
   const suggestions = [
@@ -789,6 +794,37 @@ describe("coding agent discovery", () => {
     expect(nativeEnv).not.toHaveProperty("OPENAI_API_KEY");
     // An ohmygame-mcp launcher the CLI may start must not connect back to OhMyGame.
     expect(env.OHMYGAME_EXTERNAL_MCP_DISABLED).toBe("1");
+  });
+
+  it("configures Antigravity ACP agent modes, sealed args, and isolated env", () => {
+    expect(agentPermissionModes("antigravity-cli")).toEqual([
+      "default",
+      "accept-edits",
+      "auto",
+      "allow",
+    ]);
+    expect(fullAccessPermissionMode("antigravity-cli")).toBe("allow");
+    expect(antigravityAcpAgent({ permissionMode: "accept-edits" })).toEqual({
+      name: "Antigravity",
+      args: ["acp"],
+      loginCommand: "agy acp --login",
+      httpMcp: true,
+      workingMode: "accept-edits",
+    });
+    expect(antigravityAcpAgent({ permissionMode: "allow", sealed: { ephemeral: true } })).toEqual({
+      name: "Antigravity",
+      args: ["acp", "--include-default-customizations=false"],
+      loginCommand: "agy acp --login",
+      httpMcp: true,
+    });
+    const agyEnv = agentEnvironment(
+      "antigravity-cli",
+      "/Users/me/.local/bin/agy",
+      {},
+      { AGY_ADC_AUTH: "1", GEMINI_API_KEY: "secret-key" },
+    );
+    expect(agyEnv.AGY_ADC_AUTH).toBe("1");
+    expect(agyEnv).not.toHaveProperty("GEMINI_API_KEY");
   });
 });
 

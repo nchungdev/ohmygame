@@ -4119,3 +4119,62 @@ it("rejects malformed or secret native questions rather than truncating or silen
     { value: "First", label: "First" }, { value: "Better (Recommended)", label: "Better (Recommended)", recommended: true },
   ]);
 });
+
+it("Antigravity ACP attaches HTTP MCP even without mcpCapabilities.http and applies workingMode", async () => {
+  const { createAntigravityDriver } = await import("../src/daemon/agent-runtimes/antigravity.js");
+  const received: Array<Record<string, unknown>> = [];
+  const clis = fakeCli((message, cli) => {
+    received.push(message);
+    if (message.method === "initialize") {
+      cli.send({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          protocolVersion: 1,
+          agentCapabilities: { loadSession: true, promptCapabilities: { image: true } },
+        },
+      });
+    } else if (message.method === "session/new") {
+      cli.send({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: {
+          sessionId: "agy-1",
+          configOptions: [
+            { id: "model", category: "model", type: "select", currentValue: "gemini-4-neon", options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }] },
+            { id: "mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default", name: "Default" }, { value: "accept-edits", name: "Accept edits" }, { value: "auto", name: "Auto" }, { value: "plan", name: "Plan" }] },
+          ],
+        },
+      });
+    } else if (message.method === "session/set_config_option") {
+      cli.send({ jsonrpc: "2.0", id: message.id, result: {} });
+    } else if (message.method === "session/prompt") {
+      cli.send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: { sessionId: "agy-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } },
+      });
+      cli.send({ jsonrpc: "2.0", id: message.id, result: { stopReason: "end_turn" } });
+    }
+  });
+  const driver = createAntigravityDriver(
+    await context({
+      model: "gemini-4-neon",
+      permissionMode: "accept-edits",
+      httpBridge: async () => ({ url: "http://127.0.0.1:1/agent-runtime-bridge/mcp", token: "tok", revoke: () => {} }),
+    }),
+  );
+  cleanup.push(() => driver.dispose());
+  const rec = recordingSink();
+  await expect(driver.runTurn({ text: "edit", images: [], readOnly: false }, rec.sink, new AbortController().signal)).resolves.toEqual({ status: "completed" });
+  await expect(driver.runTurn({ text: "plan", images: [], readOnly: true }, rec.sink, new AbortController().signal)).resolves.toEqual({ status: "completed" });
+  expect(clis[0]?.args).toEqual(["acp"]);
+  expect(received.find((m) => m.method === "session/new")?.params).toEqual({
+    cwd: "/tmp/workspace",
+    mcpServers: [{ type: "http", name: "ohmygame", url: "http://127.0.0.1:1/agent-runtime-bridge/mcp", headers: [{ name: "Authorization", value: "Bearer tok" }] }],
+  });
+  const modeCalls = received
+    .filter((m) => m.method === "session/set_config_option")
+    .map((m) => (m.params as { value?: string }).value);
+  expect(modeCalls).toEqual(["accept-edits", "plan"]);
+});

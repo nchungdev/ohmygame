@@ -94,6 +94,14 @@ export const AGENT_RUNTIME_DEFINITIONS: Record<
     loginCommand: "opencode auth login",
     installUrl: "https://opencode.ai/v2/docs/",
   },
+  "antigravity-cli": {
+    id: "antigravity-cli",
+    name: "Antigravity",
+    binaries: ["agy"],
+    versionArgs: ["--version"],
+    testedVersion: "1.5.21",
+    loginCommand: "agy acp --login",
+  },
 };
 
 const pluginAgents = new Map<PluginAgentRuntimeId, AgentRuntimeDefinition>();

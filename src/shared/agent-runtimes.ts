@@ -11,6 +11,7 @@ export const AGENT_RUNTIME_IDS = [
   "claude-code-cli",
   "codex-cli",
   "opencode-cli",
+  "antigravity-cli",
 ] as const;
 export type BuiltInAgentRuntimeId = (typeof AGENT_RUNTIME_IDS)[number];
 /**
@@ -103,6 +104,7 @@ export const AGENT_PERMISSION_MODES = {
   "claude-code-cli": ["default", "acceptEdits", "auto", "bypassPermissions"],
   "codex-cli": [":workspace", ":danger-full-access"],
   "opencode-cli": ["default", "allow"],
+  "antigravity-cli": ["default", "accept-edits", "auto", "allow"],
 } as const satisfies Record<BuiltInAgentRuntimeId, readonly string[]>;
 /** An agent a plugin adds asks as its own rules say (`default`), or is allowed everything. */
 export const PLUGIN_AGENT_PERMISSION_MODES = ["default", "allow"] as const;
@@ -118,6 +120,7 @@ export const FULL_ACCESS_PERMISSION_MODES = {
   "claude-code-cli": "bypassPermissions",
   "codex-cli": ":danger-full-access",
   "opencode-cli": "allow",
+  "antigravity-cli": "allow",
 } as const satisfies Record<BuiltInAgentRuntimeId, AgentPermissionMode>;
 
 export function fullAccessPermissionMode(runtime: AgentRuntimeId): AgentPermissionMode {

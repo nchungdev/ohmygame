@@ -32,6 +32,7 @@ import {
 import { leaseAgentDirectory } from "./process-recovery.js";
 import { AgentProcess } from "./process.js";
 import { probeAcpModels } from "./acp.js";
+import { antigravityAcpAgent } from "./antigravity.js";
 import {
   CODEX_FAST_TIER,
   CodexAppServer,
@@ -71,7 +72,10 @@ export function isReadableShim(id: AgentRuntimeId, binaryPath: string): boolean 
   if (id === "codex-cli") return isCodexNpmShim(binaryPath);
   return (
     process.platform === "win32" &&
-    (id === "claude-code-cli" || id === "opencode-cli" || Boolean(agentRuntimeDefinition(id).acp)) &&
+    (id === "claude-code-cli" ||
+      id === "opencode-cli" ||
+      id === "antigravity-cli" ||
+      Boolean(agentRuntimeDefinition(id).acp)) &&
     npmShimTarget(binaryPath) !== undefined
   );
 }
@@ -408,8 +412,8 @@ export async function probeAuth(
       return { status: "signed-in", billing: "api-key" };
     return { status: "unknown", billing: "unknown" };
   }
-  // A plugin agent says it needs signing in only when a session starts.
-  if (agentRuntimeDefinition(id).acp)
+  // Antigravity and plugin ACP agents report sign-in errors when a session starts.
+  if (id === "antigravity-cli" || agentRuntimeDefinition(id).acp)
     return { status: "unknown", billing: "unknown" };
   // OpenCode signs in per model provider; the model a conversation picks says who bills it.
   return { status: "unknown", billing: "provider" };
@@ -444,10 +448,12 @@ export async function probeModels(
     nativeReasoningLevels: [...new Set(levels)],
     ...(fastMode ? { fastMode } : {}),
   });
-  if (definition.acp) {
+  if (id === "antigravity-cli" || definition.acp) {
     const listed = await probeAcpModels(
       binaryPath,
-      { name, args: definition.acp.args },
+      definition.acp
+        ? { name, args: definition.acp.args }
+        : antigravityAcpAgent(),
       env,
       privateDirectory,
       ACP_PROBE_TIMEOUT_MS,

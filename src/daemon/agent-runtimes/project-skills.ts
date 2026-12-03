@@ -25,6 +25,7 @@ const PROJECT_SKILLS: Record<BuiltInAgentRuntimeId, { skills: string[]; commands
   "claude-code-cli": { skills: [".claude/skills"], commands: [".claude/commands"] },
   "codex-cli": { skills: [".agents/skills", ".codex/skills"], commands: [] },
   "opencode-cli": { skills: [".opencode/skills", ".opencode/skill", ".claude/skills", ".agents/skills"], commands: [] },
+  "antigravity-cli": { skills: [".gemini/skills", ".agents/skills"], commands: [] },
 };
 
 /** Names a message can carry as `$name`, as `skillMentionRanges` reads them. */

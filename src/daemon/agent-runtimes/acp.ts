@@ -29,11 +29,15 @@ const ACP_CLIENT = { name: "ohmygame", title: "OhMyGame", version: "1" };
 /** The one model of an agent that offers no choice of model. */
 export const ACP_DEFAULT_MODEL = "default";
 
-/** How a plugin agent starts. */
+/** How an ACP agent starts. */
 export interface AcpAgent {
   name: string;
   args: readonly string[];
   loginCommand?: string;
+  /** Attach the loopback HTTP MCP bridge even when `initialize` omits `mcpCapabilities.http`. */
+  httpMcp?: boolean;
+  /** Preferred non-planning ACP mode (e.g. `default`, `accept-edits`, `auto`). */
+  workingMode?: string;
 }
 
 export class AcpSignedOutError extends Error {}
@@ -471,7 +475,7 @@ export class AcpDriver implements NativeDriver {
       const capabilities = await connection.initialize();
       const mcp = record(capabilities.mcpCapabilities);
       const mcpServers: unknown[] = [];
-      if (mcp?.http === true && context.httpBridge) {
+      if ((mcp?.http === true || agent.httpMcp === true) && context.httpBridge) {
         // The agent connects once per session, so the token lasts as long as
         // this process; it still answers only while a turn of this conversation runs.
         const bridge = await context.httpBridge({
@@ -537,6 +541,11 @@ export class AcpDriver implements NativeDriver {
         sessionId = session.sessionId;
       }
       const choices = acpChoices(session ?? {});
+      const preferredWorkingMode =
+        agent.workingMode &&
+        choices.mode?.values.some((item) => item.value === agent.workingMode)
+          ? agent.workingMode
+          : workingMode(choices.mode);
       const state: AcpState = {
         connection,
         sessionId,
@@ -546,9 +555,7 @@ export class AcpDriver implements NativeDriver {
         instruct: resume ? "again" : "new",
         listSkills: true,
         reported: false,
-        ...(workingMode(choices.mode)
-          ? { workingMode: workingMode(choices.mode) }
-          : {}),
+        ...(preferredWorkingMode ? { workingMode: preferredWorkingMode } : {}),
       };
       await this.#choose(state, "model", context.model, "session/set_model", "modelId");
       if (context.reasoningLevel)
